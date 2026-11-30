@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>手寫筆記色彩簡化工具</title>
+<style>
+:root{--bg:#f2f3f0;--pn:#fff;--ink:#1c2226;--mu:#667078;--ln:#d3d8d2;--ac:#2457d6;--ac2:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13171a;--pn:#1c2125;--ink:#e6e9eb;--mu:#98a2a9;--ln:#33393e;--ac:#7ea3ff;--ac2:#0c1220;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13171a;--pn:#1c2125;--ink:#e6e9eb;--mu:#98a2a9;--ln:#33393e;--ac:#7ea3ff;--ac2:#0c1220;color-scheme:dark}
+html,body{height:auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 12px}
+h2{font-size:17px;margin:0 0 4px}
+p.hint,small{color:var(--mu);margin:2px 0 10px}
+#bar{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 16px}
+#bar li{flex:1;border-top:3px solid var(--ln);padding-top:4px;font-size:13px;color:var(--mu)}
+#bar li.on{border-color:var(--ac);color:var(--ink)}
+.step{display:none;background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:16px}
+.step.on{display:block}
+img.view{display:block;max-width:100%;image-rendering:pixelated;border:1px solid var(--ln);margin:10px 0}
+.btn,button{font:inherit;padding:8px 18px;border:1px solid var(--ln);border-radius:6px;background:var(--pn);color:var(--ink);cursor:pointer}
+.btn.pri,button.pri{background:var(--ac);color:var(--ac2);border-color:var(--ac)}
+button:disabled{opacity:.4;cursor:default}
+nav{display:flex;justify-content:space-between;margin-top:16px}
+.ctl{display:grid;grid-template-columns:150px 1fr 50px;gap:8px;align-items:center;margin:6px 0}
+.ctl input[type=range]{width:100%}
+.sw{display:inline-block;width:22px;height:22px;border-radius:4px;border:1px solid var(--ln);flex:none}
+.swr{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:700px){.cols{grid-template-columns:1fr}.ctl{grid-template-columns:110px 1fr 40px}}
+.row{display:flex;align-items:center;gap:8px;padding:4px 0}
+.row small{margin:0;width:70px;line-height:1.2}
+.slot{display:flex;align-items:center;gap:8px;border:2px dashed var(--ln);border-radius:6px;padding:4px 10px;min-width:120px}
+.slot.over{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 15%,transparent)}
+#pal{display:flex;flex-wrap:wrap;gap:6px;max-height:340px;overflow:auto;padding:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--pn);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.ghost{position:fixed;pointer-events:none;transform:translate(-50%,-50%);z-index:99;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.slot input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--ln);border-radius:4px;background:none;cursor:pointer}
+.hx,.chip{font-family:ui-monospace,Menlo,Consolas,monospace}
+.hx{width:7.5em;font-size:14px;padding:4px 6px;background:var(--pn);color:var(--ink);border:1px solid var(--ln);border-radius:4px}
+.hx.bad{border-color:#d33}
+select{font:inherit;padding:6px;background:var(--pn);color:var(--ink);border:1px solid var(--ln);border-radius:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>手寫筆記色彩簡化工具</h1>
+<ol id="bar"><li>0 上傳</li><li>1 色彩分析</li><li>2 調色盤對應</li><li>3 抖動</li><li>4 下載</li></ol>
+
+<section class="step">
+  <h2>上傳圖片</h2>
+  <p class="hint">圖片不會被裁切或壓縮，透明通道會直接丟棄。</p>
+  <label class="btn pri">選擇圖片<input type="file" id="file" accept="image/*" hidden></label>
+  <small id="info0"></small>
+  <img class="view" id="img0" alt="">
+</section>
+
+<section class="step">
+  <h2>Median Cut 色彩分析</h2>
+  <div id="ctl1">
+    <div class="ctl"><span>亮度</span><input type="range" id="p4" min="-100" max="100" value="0"><output id="o4">0</output></div>
+    <div class="ctl"><span>對比</span><input type="range" id="p5" min="-100" max="100" value="0"><output id="o5">0</output></div>
+    <div class="ctl"><span>飽和</span><input type="range" id="p6" min="-100" max="100" value="0"><output id="o6">0</output></div>
+    <div class="ctl"><span>最多色彩數</span><input type="range" id="p1" min="2" max="64" value="16"><output id="o1">16</output></div>
+    <div class="ctl"><span>色彩誤差</span><input type="range" id="p2" min="0" max="128" value="0"><output id="o2">0</output></div>
+    <div class="ctl"><span>最少像素數</span><input type="range" id="p3" min="1" max="500" value="1"><output id="o3">1</output></div>
+  </div>
+  <p class="hint">色彩誤差：色彩範圍不超過此值的色塊不再細分。最少像素數：像素較少的色塊不細分，且少於此數的顏色會併入相近色。</p>
+  <small id="info1"></small><div class="swr" id="sw1"></div>
+  <img class="view" id="img1" alt="">
+</section>
+
+<section class="step">
+  <h2>對應到調色盤色</h2>
+  <p class="hint">每個圖片顏色已自動對應最接近的調色盤色。可把右側的顏色拖到左側格子，也可以點格子裡的色塊用選色器，或直接輸入 hex 代碼來修改。</p>
+  <div class="cols"><div id="rows"></div><div id="pal"></div></div>
+  <img class="view" id="img2" alt="">
+</section>
+
+<section class="step">
+  <h2>色彩空間映射與抖動</h2>
+  <div class="ctl"><span>抖動方式</span><select id="dm"></select><span></span></div>
+  <div class="ctl"><span>強度</span><input type="range" id="ds" min="0" max="100" value="100"><output id="od">100</output></div>
+  <div class="ctl" id="pw" hidden><span>迭代次數</span><input type="range" id="dp" min="1" max="10" value="4"><output id="op">4</output></div>
+  <small id="st3"></small>
+  <div class="cols">
+    <div><b>目標（抖動要逼近的色彩）</b><img class="view" id="imgT" alt=""></div>
+    <div><b>抖動結果</b><img class="view" id="imgR" alt=""></div>
+  </div>
+</section>
+
+<section class="step">
+  <h2>下載</h2>
+  <p class="hint">只輸出 PNG。也可以對圖片按右鍵或長按另存。</p>
+  <button class="pri" id="dl">下載 PNG</button> <small id="st4"></small>
+  <img class="view" id="img4" alt="">
+</section>
+
+<nav><button id="prev">上一步</button><button class="pri" id="next">下一步</button></nav>
+</div>
+
+<script>
+'use strict';
+/* ================= 0. 狀態與工具 ================= */
+const S={orig:null,w:0,h:0,clusters:[],labels:null,map:null,target:null,result:null,usedPal:[],step:0,dirty:true};
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const hex=c=>'#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
+const sq=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+const clamp=v=>v<0?0:v>255?255:v;
+const cv=document.createElement('canvas'),cx=cv.getContext('2d');
+function show(el,id){cv.width=id.width;cv.height=id.height;cx.putImageData(id,0,0);el.src=cv.toDataURL('image/png');}
+function paint(labels,cols,w,h){const o=new ImageData(w,h),d=o.data;for(let i=0;i<labels.length;i++){const c=cols[labels[i]];d[i*4]=c[0];d[i*4+1]=c[1];d[i*4+2]=c[2];d[i*4+3]=255;}return o;}
+function nearest(c,list){let b=0,bd=Infinity;for(let i=0;i<list.length;i++){const d=sq(c,list[i]);if(d<bd){bd=d;b=i;}}return b;}
+
+/* ================= 1. 內定調色盤（可自行替換） ================= */
+/* 黑白灰（黑、三種灰、白）／原子筆色（藍、紅、綠、紫）／螢光筆色（黃、粉、綠、橘、藍、紫） */
+const PALETTE="000000,404040,808080,c0c0c0,eeeeee,1a1faa,d8201c,1b7a3d,5b2d8e,fff200,ff5fa8,7dff3a,ff9a1f,3ad7ff,c58cff".split(',').map(h=>({c:[0,2,4].map(i=>parseInt(h.substr(i,2),16))}));
+
+/* ================= 預處理：亮度／對比／飽和 ================= */
+// 回傳新的 ImageData，不改動傳入的圖
+function preprocess(img,{b,c,s}){
+  const o=new ImageData(new Uint8ClampedArray(img.data),img.width,img.height),d=o.data;
+  const bf=b*2.55,                                  // 亮度：加減 -255~255
+        k=c*2.55, cf=259*(k+255)/(255*(259-k)),     // 對比：標準對比係數
+        sf=1+s/100;                                 // 飽和：0~2 倍
+  for(let i=0;i<d.length;i+=4){
+    let r=d[i]+bf,g=d[i+1]+bf,bl=d[i+2]+bf;
+    r=cf*(r-128)+128;g=cf*(g-128)+128;bl=cf*(bl-128)+128;
+    r=clamp(r);g=clamp(g);bl=clamp(bl);
+    const L=.299*r+.587*g+.114*bl;                  // 以亮度為中心拉開或收斂色差
+    d[i]=L+(r-L)*sf;d[i+1]=L+(g-L)*sf;d[i+2]=L+(bl-L)*sf; // Uint8ClampedArray 會自動夾在 0~255
+  }
+  return o;
+}
+
+/* ================= 2. Median Cut ================= */
+// 輸入 ImageData 與 {max 最多色數, tol 色彩誤差, min 最少像素數}
+// 回傳 {clusters:[{c:[r,g,b],n}], labels:Uint16Array(每像素所屬分群)}
+function medianCut(img,{max,tol,min}){
+  const d=img.data,H=new Map();
+  for(let i=0;i<d.length;i+=4){const k=d[i]<<16|d[i+1]<<8|d[i+2];H.set(k,(H.get(k)||0)+1);}
+  const all=[...H].map(([k,n])=>({c:[k>>16,k>>8&255,k&255],n}));
+  const info=bx=>{const lo=[255,255,255],hi=[0,0,0];let t=0;
+    for(const e of bx){t+=e.n;for(let j=0;j<3;j++){if(e.c[j]<lo[j])lo[j]=e.c[j];if(e.c[j]>hi[j])hi[j]=e.c[j];}}
+    const r=hi.map((v,j)=>v-lo[j]),m=Math.max(...r);return{t,m,ch:r.indexOf(m)};};
+  const boxes=[{bx:all,...info(all)}];
+  while(boxes.length<max){
+    let bi=-1,bs=0;
+    boxes.forEach((b,i)=>{if(b.bx.length>1&&b.m>tol&&b.t>=2*min){const s=b.m*Math.sqrt(b.t);if(s>bs){bs=s;bi=i;}}});
+    if(bi<0)break;
+    const b=boxes[bi],ch=b.ch;
+    b.bx.sort((p,q)=>p.c[ch]-q.c[ch]);
+    let acc=0,k=0;while(k<b.bx.length-1&&acc+b.bx[k].n<b.t/2)acc+=b.bx[k++].n;
+    const a=b.bx.slice(0,k+1),z=b.bx.slice(k+1);
+    boxes.splice(bi,1,{bx:a,...info(a)},{bx:z,...info(z)});
+  }
+  let cl=boxes.map(b=>{const s=[0,0,0];for(const e of b.bx)for(let j=0;j<3;j++)s[j]+=e.c[j]*e.n;return{c:s.map(v=>Math.round(v/b.t)),n:b.t};});
+  cl.sort((p,q)=>q.n-p.n);
+  const kept=cl.filter(x=>x.n>=min);cl=kept.length?kept:cl.slice(0,1);
+  // 重新把每個像素指派到最近的分群中心
+  const cols=cl.map(x=>x.c),lab=new Uint16Array(d.length/4),cache=new Map(),cnt=new Array(cl.length).fill(0);
+  for(let i=0;i<lab.length;i++){
+    const k=d[i*4]<<16|d[i*4+1]<<8|d[i*4+2];let v=cache.get(k);
+    if(v===undefined){v=nearest([k>>16,k>>8&255,k&255],cols);cache.set(k,v);}
+    lab[i]=v;cnt[v]++;
+  }
+  cl.forEach((x,i)=>x.n=cnt[i]);
+  return{clusters:cl,labels:lab};
+}
+
+/* ================= 3. 色彩空間映射 ================= */
+// 把原圖每個像素的顏色，依「分群中心→調色盤色」的對應做反距離加權內插，
+// 得到抖動要逼近的連續目標圖。pal[i] 是第 i 個分群對應的調色盤 RGB。
+function colorMap(img,clusters,pal){
+  const d=img.data,o=new ImageData(img.width,img.height),od=o.data,cs=clusters.map(c=>c.c),cache=new Map();
+  for(let i=0;i<d.length;i+=4){
+    const k=d[i]<<16|d[i+1]<<8|d[i+2];let v=cache.get(k);
+    if(!v){
+      const c=[k>>16,k>>8&255,k&255],s=[0,0,0];let sw=0;
+      for(let j=0;j<cs.length;j++){const w=1/(sq(c,cs[j])+1)**2;sw+=w;for(let q=0;q<3;q++)s[q]+=w*pal[j][q];}
+      v=s.map(x=>Math.round(x/sw));cache.set(k,v);
+    }
+    od[i]=v[0];od[i+1]=v[1];od[i+2]=v[2];od[i+3]=255;
+  }
+  return o;
+}
+
+/* ================= 4. 抖動演算法 ================= */
+// 統一介面：fn(targetImageData, 調色盤RGB陣列, {s:強度0~1, passes}) → ImageData
+
+// 4a. 誤差擴散（Floyd–Steinberg / Atkinson），kernel: [dx,dy,權重]
+const KERNELS={fs:{k:[[1,0,7],[-1,1,3],[0,1,5],[1,1,1]],div:16},
+               atk:{k:[[1,0,1],[2,0,1],[-1,1,1],[0,1,1],[1,1,1],[0,2,1]],div:8}};
+function diffuse(img,pal,kn,s){
+  const{width:w,height:h}=img,b=Float32Array.from(img.data),o=new ImageData(w,h),od=o.data;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4,c=[clamp(b[i]),clamp(b[i+1]),clamp(b[i+2])],p=pal[nearest(c,pal)];
+    od[i]=p[0];od[i+1]=p[1];od[i+2]=p[2];od[i+3]=255;
+    for(const[dx,dy,wt]of kn.k){
+      const X=x+dx,Y=y+dy;if(X<0||X>=w||Y>=h)continue;
+      const j=(Y*w+X)*4,f=wt/kn.div*s;
+      for(let q=0;q<3;q++)b[j+q]+=(c[q]-p[q])*f;
+    }
+  }
+  return o;
+}
+
+// 4b. 有序抖動（Bayer / Blue Noise 共用）：thr 為 N×N、值域 [0,1) 的門檻矩陣
+function ordered(img,pal,thr,N,s){
+  const{width:w,height:h}=img,d=img.data,o=new ImageData(w,h),od=o.data,sp=64*s;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4,t=(thr[(y%N)*N+x%N]-.5)*sp,p=pal[nearest([d[i]+t,d[i+1]+t,d[i+2]+t],pal)];
+    od[i]=p[0];od[i+1]=p[1];od[i+2]=p[2];od[i+3]=255;
+  }
+  return o;
+}
+const BAYER=(()=>{const a=[];for(let y=0;y<8;y++)for(let x=0;x<8;x++){let v=0;
+  for(let i=0;i<3;i++){const xb=x>>i&1,yb=y>>i&1;v+=(2*(xb^yb)+yb)<<(2*(2-i));}a.push((v+.5)/64);}return a;})();
+
+// 4c. Blue Noise 門檻圖：以「填補最大空隙」的方式生成 64×64（類 void-and-cluster）
+let BN=null;
+function blueNoise(N=64){
+  const E=new Float64Array(N*N),used=new Uint8Array(N*N),R=new Float64Array(N*N),g=new Float64Array(N/2+1);
+  for(let i=0;i<g.length;i++)g[i]=Math.exp(-i*i/(2*1.9*1.9));
+  let p=Math.floor(Math.random()*N*N);
+  for(let r=0;r<N*N;r++){
+    used[p]=1;R[p]=(r+.5)/(N*N);
+    const px=p%N,py=(p/N)|0;let best=-1,be=Infinity;
+    for(let y=0;y<N;y++){const dy=Math.abs(y-py),gy=g[Math.min(dy,N-dy)];
+      for(let x=0;x<N;x++){const dx=Math.abs(x-px),k=y*N+x;E[k]+=gy*g[Math.min(dx,N-dx)];if(!used[k]&&E[k]<be){be=E[k];best=k;}}}
+    p=best;
+  }
+  return R;
+}
+
+// 4d. Iterative dithering：以 Floyd–Steinberg 為起點，逐像素嘗試換成附近的調色盤色，
+// 只要能降低「3×3 低通濾波後的誤差能量」就接受，重複數輪（類 Direct Binary Search）。
+function iterative(img,pal,passes){
+  const{width:w,height:h}=img,t=img.data,o=diffuse(img,pal,KERNELS.fs,1),od=o.data;
+  const hk=[1,2,1,2,4,2,1,2,1].map(v=>v/16),h2=hk.reduce((a,v)=>a+v*v,0);
+  const nb=(x,y,fn)=>{for(let n=0;n<9;n++){const X=x+n%3-1,Y=y+((n/3)|0)-1;if(X>=0&&X<w&&Y>=0&&Y<h)fn(Y*w+X,hk[n]);}};
+  const F=new Float32Array(w*h*3);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;
+    nb(x,y,(j,k)=>{for(let q=0;q<3;q++)F[j*3+q]+=k*(od[i*4+q]-t[i*4+q]);});}
+  const candCache=new Map(),cands=tg=>{const key=tg[0]<<16|tg[1]<<8|tg[2];let v=candCache.get(key);
+    if(!v){v=pal.map((c,i)=>[sq(c,tg),i]).sort((a,b)=>a[0]-b[0]).slice(0,4).map(a=>pal[a[1]]);candCache.set(key,v);}return v;};
+  for(let ps=0;ps<passes;ps++){
+    let changed=0;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=y*w+x,A=[0,0,0];
+      nb(x,y,(j,k)=>{for(let q=0;q<3;q++)A[q]+=k*F[j*3+q];});
+      const cur=[od[i*4],od[i*4+1],od[i*4+2]];
+      let bc=0,bD=null,bP=null;
+      for(const c of cands([t[i*4],t[i*4+1],t[i*4+2]])){
+        const D=[c[0]-cur[0],c[1]-cur[1],c[2]-cur[2]];
+        const cost=2*(A[0]*D[0]+A[1]*D[1]+A[2]*D[2])+h2*(D[0]*D[0]+D[1]*D[1]+D[2]*D[2]);
+        if(cost<bc){bc=cost;bD=D;bP=c;}
+      }
+      if(bP){od[i*4]=bP[0];od[i*4+1]=bP[1];od[i*4+2]=bP[2];changed++;
+        nb(x,y,(j,k)=>{for(let q=0;q<3;q++)F[j*3+q]+=k*bD[q];});}
+    }
+    if(!changed)break;
+  }
+  return o;
+}
+
+// 抖動方式註冊表：要新增方式只需在這裡加一筆
+const DITHERS={
+  none:{n:'不抖動（直接取最近色）',fn:(i,p)=>ordered(i,p,[.5],1,0)},
+  fs:{n:'Floyd–Steinberg',fn:(i,p,o)=>diffuse(i,p,KERNELS.fs,o.s)},
+  atkinson:{n:'Atkinson Dithering',fn:(i,p,o)=>diffuse(i,p,KERNELS.atk,o.s)},
+  bayer:{n:'Bayer 有序抖動 8×8',fn:(i,p,o)=>ordered(i,p,BAYER,8,o.s)},
+  blue:{n:'Blue Noise Dithering',fn:(i,p,o)=>ordered(i,p,BN||(BN=blueNoise()),64,o.s)},
+  iter:{n:'Iterative Dithering',fn:(i,p,o)=>iterative(i,p,o.passes)}
+};
+
+/* ================= 5. 各步驟介面 ================= */
+// 步驟0：上傳
+$('#file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const fr=new FileReader();
+  fr.onload=()=>{const im=new Image();im.onload=()=>{
+    const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;
+    const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);
+    S.orig=x.getImageData(0,0,c.width,c.height);S.w=c.width;S.h=c.height;
+    const d=S.orig.data;for(let i=3;i<d.length;i+=4)d[i]=255; // 丟棄透明通道
+    S.dirty=true;S.map=null;show($('#img0'),S.orig);
+    $('#info0').textContent=` ${S.w}×${S.h} px`;$('#next').disabled=false;
+  };im.src=fr.result;};
+  fr.readAsDataURL(f);
+};
+
+// 步驟1：色彩分析
+function analyze(){
+  S.proc=preprocess(S.orig,{b:+$('#p4').value,c:+$('#p5').value,s:+$('#p6').value});
+  const r=medianCut(S.proc,{max:+$('#p1').value,tol:+$('#p2').value,min:+$('#p3').value});
+  S.clusters=r.clusters;S.labels=r.labels;S.map=null;S.dirty=false;
+  $('#info1').textContent=`共 ${S.clusters.length} 色`;
+  $('#sw1').innerHTML=S.clusters.map(c=>`<span class="sw" title="${hex(c.c)}　${c.n}px" style="background:${hex(c.c)}"></span>`).join('');
+  show($('#img1'),paint(S.labels,S.clusters.map(c=>c.c),S.w,S.h));
+}
+let tm;
+$('#ctl1').addEventListener('input',e=>{
+  $('#o'+e.target.id[1]).textContent=e.target.value;
+  clearTimeout(tm);tm=setTimeout(analyze,150);
+});
+
+// 步驟2：調色盤對應與拖曳
+$('#pal').innerHTML=PALETTE.map((p,i)=>`<div class="chip" data-p="${i}"><span class="sw" style="background:${hex(p.c)}"></span>${hex(p.c)}</div>`).join('');
+const parseHex=s=>{s=s.trim().replace('#','');if(s.length===3)s=[...s].map(c=>c+c).join('');return /^[0-9a-f]{6}$/i.test(s)?[0,2,4].map(i=>parseInt(s.substr(i,2),16)):null;};
+const previewMap=()=>show($('#img2'),paint(S.labels,S.map,S.w,S.h));
+let pt;const previewSoon=()=>{clearTimeout(pt);pt=setTimeout(previewMap,60);};
+function renderMap(){
+  $('#rows').innerHTML=S.clusters.map((c,i)=>`<div class="row"><span class="sw" style="background:${hex(c.c)}"></span><small>${hex(c.c)}<br>${c.n}px</small><span>→</span><div class="slot" data-i="${i}"><input type="color" value="${hex(S.map[i])}"><input type="text" class="hx" value="${hex(S.map[i])}" maxlength="7" spellcheck="false"></div></div>`).join('');
+  previewMap();
+}
+// 選色器／hex 輸入：src 標明來源，避免回寫干擾正在輸入的欄位
+function setMapColor(i,c,src){
+  S.map[i]=c;const slot=$(`.slot[data-i="${i}"]`);
+  if(src!=='picker')slot.children[0].value=hex(c);
+  if(src!=='text')slot.children[1].value=hex(c);
+  previewSoon();
+}
+$('#rows').addEventListener('input',e=>{
+  const slot=e.target.closest('.slot');if(!slot)return;const i=+slot.dataset.i;
+  if(e.target.type==='color')setMapColor(i,parseHex(e.target.value),'picker');
+  else{const c=parseHex(e.target.value);e.target.classList.toggle('bad',!c);if(c)setMapColor(i,c,'text');}
+});
+$('#rows').addEventListener('change',e=>{ // 離開輸入框時還原成目前有效的顏色
+  if(!e.target.classList.contains('hx'))return;
+  e.target.value=hex(S.map[+e.target.closest('.slot').dataset.i]);e.target.classList.remove('bad');
+});
+let drag=null;
+const slotAt=e=>{const el=document.elementFromPoint(e.clientX,e.clientY);return el&&el.closest('.slot');};
+function dragMove(e){
+  if(!drag)return;
+  drag.g.style.left=e.clientX+'px';drag.g.style.top=e.clientY+'px';
+  $$('.slot.over').forEach(s=>s.classList.remove('over'));
+  const s=slotAt(e);if(s)s.classList.add('over');
+}
+function dragEnd(e,ok){
+  if(!drag)return;
+  const s=ok&&slotAt(e);
+  drag.g.remove();$$('.slot.over').forEach(s=>s.classList.remove('over'));
+  if(s){S.map[+s.dataset.i]=PALETTE[drag.p].c.slice();renderMap();}
+  drag=null;
+}
+$('#pal').addEventListener('pointerdown',e=>{
+  const ch=e.target.closest('.chip');if(!ch)return;
+  e.preventDefault();
+  const g=ch.cloneNode(true);g.classList.add('ghost');document.body.appendChild(g);
+  drag={p:+ch.dataset.p,g};dragMove(e);
+});
+addEventListener('pointermove',dragMove);
+addEventListener('pointerup',e=>dragEnd(e,true));
+addEventListener('pointercancel',e=>dragEnd(e,false));
+
+// 步驟3：映射與抖動
+$('#dm').innerHTML=Object.entries(DITHERS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+$('#dm').value='atkinson';
+function runDither(){
+  const m=$('#dm').value;
+  $('#pw').hidden=m!=='iter';$('#st3').textContent='處理中…';
+  setTimeout(()=>{
+    const t0=performance.now();
+    S.result=DITHERS[m].fn(S.target,S.usedPal,{s:$('#ds').value/100,passes:+$('#dp').value});
+    show($('#imgR'),S.result);
+    $('#st3').textContent=`完成，用了 ${S.usedPal.length} 色，耗時 ${Math.round(performance.now()-t0)} ms`;
+  },30);
+}
+$('#dm').onchange=runDither;
+$('#ds').oninput=e=>$('#od').textContent=e.target.value;
+$('#dp').oninput=e=>$('#op').textContent=e.target.value;
+$('#ds').onchange=$('#dp').onchange=runDither;
+
+// 步驟4：下載 PNG
+$('#dl').onclick=()=>{
+  show($('#img4'),S.result);
+  cv.toBlob(async b=>{
+    try{
+      const D=window.claude&&await claude.use('downloads');
+      if(D){await D.save({filename:'dithered.png',data:b});}
+      else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='dithered.png';a.click();}
+    }catch(err){$('#st4').textContent='未能儲存，請對圖片按右鍵或長按另存。';}
+  },'image/png');
+};
+
+/* ================= 6. 步驟切換 ================= */
+const ENTER=[
+  ()=>{},
+  ()=>{if(S.dirty)analyze();},
+  ()=>{if(!S.map)S.map=S.clusters.map(c=>PALETTE[nearest(c.c,PALETTE.map(p=>p.c))].c.slice());renderMap();},
+  ()=>{
+    S.usedPal=[...new Map(S.map.map(c=>[hex(c),c])).values()];
+    S.target=colorMap(S.proc,S.clusters,S.map);show($('#imgT'),S.target);runDither();
+  },
+  ()=>{show($('#img4'),S.result);$('#st4').textContent='';}
+];
+function go(n){
+  S.step=Math.max(0,Math.min(4,n));
+  $$('.step').forEach((s,i)=>s.classList.toggle('on',i===S.step));
+  $$('#bar li').forEach((l,i)=>l.classList.toggle('on',i<=S.step));
+  $('#prev').disabled=S.step===0;$('#next').disabled=!S.orig;$('#next').hidden=S.step===4;
+  ENTER[S.step]();scrollTo(0,0);
+}
+$('#prev').onclick=()=>go(S.step-1);
+$('#next').onclick=()=>go(S.step+1);
+go(0);
+</script>
+</body>
+</html>
