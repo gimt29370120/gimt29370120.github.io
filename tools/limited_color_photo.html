@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>限色照片轉換器</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px; background: #f3f4f6; color: #222;
+    font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+  }
+  main { max-width: 980px; margin: auto; }
+  h1 { font-size: 1.45rem; margin: 0 0 16px; }
+  section {
+    background: white; border: 1px solid #ddd; border-radius: 12px;
+    padding: 14px; margin-bottom: 14px;
+  }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, .file-label {
+    border: 1px solid #bbb; border-radius: 8px; background: #fafafa;
+    padding: 9px 13px; font: inherit; cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=file] { display: none; }
+  .file-label { display: inline-block; }
+  .sliders { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 12px; }
+  .slider-row { display: grid; grid-template-columns: 75px 1fr 42px; gap: 8px; align-items: center; }
+  input[type=range] { width: 100%; }
+  textarea {
+    display: block; width: 100%; min-height: 105px; resize: vertical;
+    padding: 10px; border: 1px solid #bbb; border-radius: 8px;
+    font: 14px/1.5 ui-monospace, monospace;
+  }
+  .hint { color: #666; font-size: .88rem; margin: 7px 0 0; }
+  .previews { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .preview { min-width: 0; }
+  .preview strong { display: block; margin-bottom: 7px; }
+  canvas, video {
+    display: block; width: 100%; height: auto; background:
+      linear-gradient(45deg,#ddd 25%,transparent 25%),
+      linear-gradient(-45deg,#ddd 25%,transparent 25%),
+      linear-gradient(45deg,transparent 75%,#ddd 75%),
+      linear-gradient(-45deg,transparent 75%,#ddd 75%);
+    background-size: 16px 16px; background-position: 0 0,0 8px,8px -8px,-8px 0;
+    border: 1px solid #ddd; border-radius: 7px;
+  }
+  #cameraArea { display: none; margin-top: 12px; }
+  #status { color: #555; font-size: .9rem; margin-top: 8px; }
+  @media(max-width:560px) {
+    body { padding: 10px; }
+    .previews { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>限色照片轉換器</h1>
+
+  <section>
+    <div class="tools">
+      <label class="file-label" for="fileInput">選擇本機圖片</label>
+      <input id="fileInput" type="file" accept="image/*">
+      <button id="startCamera">開啟相機</button>
+      <select id="cameraSelect" disabled aria-label="選擇相機" style="padding:9px;border:1px solid #bbb;border-radius:8px;font:inherit;max-width:100%">
+        <option value="">自動選擇鏡頭</option>
+      </select>
+      <button id="capture" disabled>拍攝</button>
+      <button id="stopCamera" disabled>關閉相機</button>
+      <button id="download" disabled>下載結果 PNG</button>
+    </div>
+    <div id="cameraArea">
+      <video id="video" autoplay playsinline></video>
+    </div>
+    <div id="status">請選擇圖片，或開啟相機拍攝。</div>
+  </section>
+
+  <section>
+    <strong>影像調整</strong>
+    <div class="sliders" style="margin-top:12px">
+      <label class="slider-row">亮度 <input id="brightness" type="range" min="-100" max="100" value="0"><output id="brightnessValue">0</output></label>
+      <label class="slider-row">對比 <input id="contrast" type="range" min="0" max="200" value="100"><output id="contrastValue">100</output></label>
+      <label class="slider-row">飽和度 <input id="saturation" type="range" min="0" max="200" value="100"><output id="saturationValue">100</output></label>
+    </div>
+  </section>
+
+  <section>
+    <strong>可使用的顏色</strong>
+    <textarea id="palette">#eeeeee
+#ee0000
+#0000aa</textarea>
+    <p class="hint">使用 HEX 顏色，例如 #FF8800。每行或以逗號分隔；支援 #RGB、#RRGGBB。無效項目會自動忽略。</p>
+  </section>
+
+  <section>
+    <div class="previews">
+      <div class="preview">
+        <strong>原始圖片</strong>
+        <canvas id="sourceCanvas"></canvas>
+      </div>
+      <div class="preview">
+        <strong>限色結果</strong>
+        <canvas id="resultCanvas"></canvas>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const sourceCanvas = document.getElementById('sourceCanvas');
+const resultCanvas = document.getElementById('resultCanvas');
+const sourceCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+const resultCtx = resultCanvas.getContext('2d', { willReadFrequently: true });
+const video = document.getElementById('video');
+const cameraArea = document.getElementById('cameraArea');
+const statusEl = document.getElementById('status');
+const captureButton = document.getElementById('capture');
+const stopButton = document.getElementById('stopCamera');
+const downloadButton = document.getElementById('download');
+let currentImage = null;
+let cameraStream = null;
+let renderPending = false;
+let cameraDevices = [];
+const cameraSelect = document.getElementById('cameraSelect');
+
+function setStatus(message) { statusEl.textContent = message; }
+
+function parsePalette() {
+  const entries = document.getElementById('palette').value.split(/[\n,]+/);
+  const colors = [];
+  for (let value of entries) {
+    value = value.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(value)) {
+      value = value.split('').map(c => c + c).join('');
+    }
+    if (/^[0-9a-fA-F]{6}$/.test(value)) {
+      colors.push([
+        parseInt(value.slice(0, 2), 16),
+        parseInt(value.slice(2, 4), 16),
+        parseInt(value.slice(4, 6), 16)
+      ]);
+    }
+  }
+  return colors;
+}
+
+function clamp(value) { return Math.max(0, Math.min(255, value)); }
+
+function render() {
+  if (!currentImage) return;
+  const width = sourceCanvas.width, height = sourceCanvas.height;
+  const colors = parsePalette();
+  if (!colors.length) {
+    setStatus('顏色清單沒有有效的 HEX 顏色，請至少輸入一個顏色。');
+    resultCtx.clearRect(0, 0, width, height);
+    downloadButton.disabled = true;
+    return;
+  }
+
+  const brightness = Number(document.getElementById('brightness').value) * 2.55;
+  const contrast = Number(document.getElementById('contrast').value) / 100;
+  const saturation = Number(document.getElementById('saturation').value) / 100;
+  const image = sourceCtx.getImageData(0, 0, width, height);
+  const data = image.data;
+
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i], g = data[i + 1], b = data[i + 2];
+
+    r = (r - 127.5) * contrast + 127.5 + brightness;
+    g = (g - 127.5) * contrast + 127.5 + brightness;
+    b = (b - 127.5) * contrast + 127.5 + brightness;
+
+    const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    r = clamp(gray + (r - gray) * saturation);
+    g = clamp(gray + (g - gray) * saturation);
+    b = clamp(gray + (b - gray) * saturation);
+
+    let best = colors[0], bestDistance = Infinity;
+    for (const color of colors) {
+      const dr = r - color[0], dg = g - color[1], db = b - color[2];
+      const distance = dr * dr + dg * dg + db * db;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = color;
+      }
+    }
+    data[i] = best[0];
+    data[i + 1] = best[1];
+    data[i + 2] = best[2];
+  }
+
+  resultCtx.putImageData(image, 0, 0);
+  downloadButton.disabled = false;
+  setStatus(`完成：使用 ${colors.length} 種顏色，圖片尺寸 ${width} × ${height}。`);
+}
+
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => {
+    renderPending = false;
+    render();
+  });
+}
+
+function showImage(image) {
+  currentImage = image;
+  const maxSide = 18000;
+  let width = image.naturalWidth || image.videoWidth || image.width;
+  let height = image.naturalHeight || image.videoHeight || image.height;
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  width = Math.max(1, Math.round(width * scale));
+  height = Math.max(1, Math.round(height * scale));
+  sourceCanvas.width = resultCanvas.width = width;
+  sourceCanvas.height = resultCanvas.height = height;
+  sourceCtx.clearRect(0, 0, width, height);
+  sourceCtx.drawImage(image, 0, 0, width, height);
+  scheduleRender();
+}
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    setStatus('請選擇圖片檔案。');
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  image.onload = () => {
+    stopCamera();
+    showImage(image);
+    setStatus(`已載入：${file.name}`);
+    URL.revokeObjectURL(url);
+  };
+  image.onerror = () => {
+    setStatus('無法讀取這張圖片。');
+    URL.revokeObjectURL(url);
+  };
+  image.src = url;
+});
+
+async function startCamera(deviceId = '') {
+  try {
+    stopCamera();
+    const constraints = {
+      audio: false,
+      video: deviceId
+        ? { deviceId: { exact: deviceId } }
+        : { facingMode: { ideal: 'environment' } }
+    };
+    cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = cameraStream;
+    cameraArea.style.display = 'block';
+    captureButton.disabled = false;
+    stopButton.disabled = false;
+    cameraSelect.disabled = false;
+    await refreshCameraList();
+    if (deviceId) cameraSelect.value = deviceId;
+    else {
+      const activeId = cameraStream.getVideoTracks()[0]?.getSettings()?.deviceId;
+      if (activeId) cameraSelect.value = activeId;
+    }
+    setStatus('相機已開啟。');
+  } catch (error) {
+    setStatus('無法開啟相機：' + error.message + '。請確認已允許相機權限，並使用 HTTPS 或 localhost。');
+  }
+}
+
+async function refreshCameraList() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter(d => d.kind === 'videoinput');
+    const selected = cameraSelect.value;
+    cameraSelect.innerHTML = '';
+    cameras.forEach((camera, index) => {
+      const option = document.createElement('option');
+      option.value = camera.deviceId;
+      option.textContent = camera.label || `相機 ${index + 1}`;
+      cameraSelect.appendChild(option);
+    });
+    cameraSelect.disabled = !cameraStream || cameras.length < 2;
+    if (selected && cameras.some(c => c.deviceId === selected)) cameraSelect.value = selected;
+  } catch (error) {
+    console.warn('無法列出相機', error);
+  }
+}
+
+async function changeCamera() {
+  const id = cameraSelect.value;
+  if (!id || !cameraStream) return;
+  await startCamera(id);
+}
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+  video.srcObject = null;
+  cameraArea.style.display = 'none';
+  captureButton.disabled = true;
+  stopButton.disabled = true;
+  cameraSelect.disabled = true;
+}
+
+document.getElementById('startCamera').addEventListener('click', () => startCamera());
+cameraSelect.addEventListener('change', changeCamera);
+stopButton.addEventListener('click', stopCamera);
+captureButton.addEventListener('click', () => {
+  if (video.readyState < 2) return;
+  showImage(video);
+  setStatus('已拍攝目前畫面。');
+});
+
+['brightness', 'contrast', 'saturation', 'palette'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    for (const name of ['brightness', 'contrast', 'saturation']) {
+      document.getElementById(name + 'Value').value = document.getElementById(name).value;
+    }
+    scheduleRender();
+  });
+});
+
+downloadButton.addEventListener('click', () => {
+  resultCanvas.toBlob(blob => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'limited-colors.png';
+    link.click();
+    URL.revokeObjectURL(url);
+  }, 'image/png');
+});
+
+window.addEventListener('beforeunload', stopCamera);
+</script>
+</body>
+</html>
