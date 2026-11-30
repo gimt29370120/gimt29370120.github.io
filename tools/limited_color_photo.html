@@ -315,7 +315,7 @@ captureButton.addEventListener('click', () => {
 });
 
 ['brightness', 'contrast', 'saturation', 'palette'].forEach(id => {
-  document.getElementById(id).addEventListener('input', () => {
+  document.getElementById(id).addEventListener('change', () => {
     for (const name of ['brightness', 'contrast', 'saturation']) {
       document.getElementById(name + 'Value').value = document.getElementById(name).value;
     }
