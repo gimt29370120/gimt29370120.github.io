@@ -1,0 +1,416 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple P2P</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  font-family: system-ui, sans-serif;
+  max-width: 650px;
+  margin: 30px auto;
+  padding: 16px;
+  background: #f5f6f8;
+  color: #222;
+}
+h2 { margin-top: 0; }
+.card {
+  background: white;
+  padding: 18px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px #0001;
+}
+button {
+  border: 0;
+  background: #2563eb;
+  color: white;
+  padding: 10px 15px;
+  border-radius: 7px;
+  cursor: pointer;
+  margin: 4px 2px;
+}
+button:disabled { opacity: .4; }
+textarea, input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  margin: 6px 0;
+  font: inherit;
+}
+textarea { resize: vertical; }
+small, .muted { color: #777; }
+#qr { display: block; max-width: 220px; margin: 12px auto; }
+#chatLog {
+  height: 220px;
+  overflow-y: auto;
+  background: #f7f7f7;
+  padding: 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.msg { margin: 8px 0; }
+.me { color: #2563eb; }
+.peer { color: #15945a; }
+.status { font-size: 14px; line-height: 1.9; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+
+<h2>🌐 Simple P2P</h2>
+<p class="muted">無後端 WebRTC 點對點通訊測試</p>
+
+<!-- 初始畫面 -->
+<section id="home">
+  <div class="card">
+    <h3>建立新的連線</h3>
+    <p>建立 Offer，產生邀請網址並傳給另一方。</p>
+    <button onclick="createOffer()">建立連線</button>
+  </div>
+
+  <div class="card">
+    <h3>加入現有連線</h3>
+    <p>貼上對方提供的 Offer 網址。</p>
+    <textarea id="inputUrl" rows="3"
+      placeholder="貼上對方的連線網址"></textarea>
+    <button onclick="acceptUrl()">加入連線</button>
+  </div>
+</section>
+
+<!-- 連線畫面 -->
+<section id="connection" class="hidden">
+
+  <div class="card">
+    <h3>連線資訊</h3>
+    <div class="status">
+      PeerConnection：<b id="pcStatus">尚未建立</b><br>
+      ICE：<b id="iceStatus">尚未建立</b><br>
+      DataChannel：<b id="dcStatus">尚未建立</b>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>分享連線網址</h3>
+    <textarea id="shareUrl" rows="3" readonly></textarea>
+    <button onclick="copyUrl()">複製網址</button>
+    <div id="qrArea">
+      <img id="qr" alt="QR Code" class="hidden">
+    </div>
+    <small>QR Code 使用 goQR API 產生。</small>
+  </div>
+
+  <div class="card">
+    <h3>交換對方的連線網址</h3>
+    <textarea id="remoteUrl" rows="3"
+      placeholder="貼上對方回傳的 Answer 網址"></textarea>
+    <button onclick="acceptUrl()">套用連線資訊</button>
+  </div>
+
+  <div class="card">
+    <h3>💬 P2P 聊天</h3>
+    <div id="chatLog"></div>
+    <input id="message" placeholder="輸入訊息..."
+      onkeydown="if(event.key==='Enter') sendMessage()">
+    <button id="sendBtn" onclick="sendMessage()" disabled>
+      傳送
+    </button>
+  </div>
+
+  <button onclick="location.href=location.pathname">
+    返回首頁
+  </button>
+
+</section>
+
+<script>
+let pc = null;
+let dc = null;
+let role = null;
+let busy = false;
+
+const STUN = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" }
+  ]
+};
+
+function showConnection() {
+  document.getElementById("home").classList.add("hidden");
+  document.getElementById("connection").classList.remove("hidden");
+}
+
+function status(id, value) {
+  document.getElementById(id).textContent = value;
+}
+
+function log(message, type = "peer") {
+  const el = document.createElement("div");
+  el.className = "msg " + type;
+  el.textContent = message;
+  document.getElementById("chatLog").appendChild(el);
+  document.getElementById("chatLog").scrollTop =
+    document.getElementById("chatLog").scrollHeight;
+}
+
+function setupPeer() {
+  if (pc) return;
+
+  pc = new RTCPeerConnection(STUN);
+
+  pc.onconnectionstatechange = () => {
+    status("pcStatus", pc.connectionState);
+  };
+
+  pc.oniceconnectionstatechange = () => {
+    status("iceStatus", pc.iceConnectionState);
+  };
+
+  pc.onicegatheringstatechange = () => {
+    if (pc.iceGatheringState === "complete") {
+      console.log("ICE gathering complete");
+    }
+  };
+
+  pc.ondatachannel = event => {
+    setupChannel(event.channel);
+  };
+}
+
+function setupChannel(channel) {
+  dc = channel;
+
+  dc.onopen = () => {
+    status("dcStatus", "已連線");
+    document.getElementById("sendBtn").disabled = false;
+    log("P2P 連線成功！", "me");
+  };
+
+  dc.onclose = () => {
+    status("dcStatus", "已關閉");
+    document.getElementById("sendBtn").disabled = true;
+  };
+
+  dc.onerror = error => {
+    log("DataChannel 發生錯誤", "peer");
+  };
+
+  dc.onmessage = event => {
+    log("對方：" + event.data, "peer");
+  };
+}
+
+function waitIce() {
+  return new Promise((resolve, reject) => {
+    if (pc.iceGatheringState === "complete") {
+      resolve();
+      return;
+    }
+
+    let done = false;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      pc.removeEventListener(
+        "icegatheringstatechange", check
+      );
+      resolve();
+    };
+
+    const check = () => {
+      if (pc.iceGatheringState === "complete") finish();
+    };
+
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      pc.removeEventListener(
+        "icegatheringstatechange", check
+      );
+      reject(new Error("ICE 收集逾時，請重試"));
+    }, 30000);
+
+    pc.addEventListener("icegatheringstatechange", check);
+  });
+}
+
+// JSON -> Base64 URL-safe
+function encodeSignal(data) {
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  let binary = "";
+  bytes.forEach(b => binary += String.fromCharCode(b));
+
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+// Base64 URL-safe -> JSON
+function decodeSignal(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64);
+  const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function makeUrl(data) {
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("signal", encodeSignal(data));
+  return url.href;
+}
+
+function displayUrl(url) {
+  const box = document.getElementById("shareUrl");
+  box.value = url;
+
+  const qr = document.getElementById("qr");
+  // goQR API
+  qr.src =
+    "https://api.qrserver.com/v1/create-qr-code/" +
+    "?size=240x240&data=" + encodeURIComponent(url);
+  qr.classList.remove("hidden");
+}
+
+async function createOffer() {
+  if (busy) return;
+  busy = true;
+
+  try {
+    role = "offer";
+    showConnection();
+    setupPeer();
+
+    dc = pc.createDataChannel("chat");
+    setupChannel(dc);
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    log("正在收集 ICE 資訊...", "me");
+    await waitIce();
+
+    displayUrl(makeUrl({
+      type: "offer",
+      sdp: pc.localDescription
+    }));
+
+    log("Offer 已產生，請將網址傳給對方。", "me");
+  } catch (e) {
+    log("錯誤：" + e.message);
+  } finally {
+    busy = false;
+  }
+}
+
+async function acceptUrl(url) {
+  if (busy) return;
+  busy = true;
+
+  try {
+    url = url || document.getElementById("remoteUrl").value.trim()
+      || document.getElementById("inputUrl").value.trim();
+
+    if (!url) throw new Error("請輸入連線網址");
+
+    const parsed = new URL(url);
+    const encoded = parsed.searchParams.get("signal");
+
+    if (!encoded) throw new Error("網址沒有 signal 參數");
+
+    const signal = decodeSignal(encoded);
+
+    showConnection();
+
+    if (signal.type === "offer") {
+      if (pc) throw new Error("目前已有連線，請先重新開始");
+
+      role = "answer";
+      setupPeer();
+
+      await pc.setRemoteDescription(signal.sdp);
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      log("正在收集 ICE 資訊...", "me");
+      await waitIce();
+
+      displayUrl(makeUrl({
+        type: "answer",
+        sdp: pc.localDescription
+      }));
+
+      log("Answer 已產生，請將網址傳回對方。", "me");
+
+    } else if (signal.type === "answer") {
+      if (!pc || role !== "offer") {
+        throw new Error("請在建立 Offer 的原始頁面套用 Answer");
+      }
+
+      if (pc.signalingState !== "have-local-offer") {
+        throw new Error("目前連線狀態不允許套用 Answer");
+      }
+
+      await pc.setRemoteDescription(signal.sdp);
+
+      log("Answer 已套用，等待 P2P 連線...", "me");
+
+    } else {
+      throw new Error("不支援的 signal 類型");
+    }
+
+  } catch (e) {
+    log("錯誤：" + e.message);
+    console.error(e);
+  } finally {
+    busy = false;
+  }
+}
+
+async function copyUrl() {
+  const value = document.getElementById("shareUrl").value;
+  if (!value) return;
+
+  try {
+    await navigator.clipboard.writeText(value);
+    log("網址已複製！", "me");
+  } catch {
+    document.getElementById("shareUrl").select();
+    document.execCommand("copy");
+    log("已嘗試複製網址", "me");
+  }
+}
+
+function sendMessage() {
+  const input = document.getElementById("message");
+  const value = input.value.trim();
+
+  if (!value || !dc || dc.readyState !== "open") return;
+
+  dc.send(value);
+  log("我：" + value, "me");
+  input.value = "";
+}
+
+// 網址帶有 signal 時，自動進入通訊模式
+(async function init() {
+  const signal = new URLSearchParams(location.search)
+    .get("signal");
+
+  if (signal) {
+    showConnection();
+    document.getElementById("remoteUrl").value = location.href;
+    await acceptUrl(location.href);
+  }
+})();
+</script>
+</body>
+</html>
