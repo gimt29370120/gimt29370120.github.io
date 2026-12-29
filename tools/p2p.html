@@ -94,7 +94,7 @@ small, .muted { color: #777; }
   </div>
 
   <div class="card">
-    <h3>分享連線網址</h3>
+    <h3>我的代碼</h3>
     <textarea id="shareUrl" rows="3" readonly></textarea>
     <button onclick="copyUrl()">複製網址</button>
     <div id="qrArea">
@@ -104,7 +104,7 @@ small, .muted { color: #777; }
   </div>
 
   <div class="card">
-    <h3>交換對方的連線網址</h3>
+    <h3>對方的代碼</h3>
     <textarea id="remoteUrl" rows="3"
       placeholder="貼上對方回傳的 Answer 網址"></textarea>
     <button onclick="acceptUrl()">套用連線資訊</button>
@@ -226,14 +226,14 @@ function waitIce() {
       if (pc.iceGatheringState === "complete") finish();
     };
 
-    const timer = setTimeout(() => {
+    /*const timer = setTimeout(() => {
       if (done) return;
       done = true;
       pc.removeEventListener(
         "icegatheringstatechange", check
       );
       reject(new Error("ICE 收集逾時，請重試"));
-    }, 30000);
+    }, 30000);*/
 
     pc.addEventListener("icegatheringstatechange", check);
   });
