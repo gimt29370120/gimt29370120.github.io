@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -74,7 +73,7 @@ small, .muted { color: #777; }
 
   <div class="card">
     <h3>加入現有連線</h3>
-    <p>貼上對方提供的 Offer 網址。</p>
+    <p>在這裡或網址列貼上對方提供的 Offer 網址。</p>
     <textarea id="inputUrl" rows="3"
       placeholder="貼上對方的連線網址"></textarea>
     <button onclick="acceptUrl()">加入連線</button>
@@ -226,14 +225,14 @@ function waitIce() {
       if (pc.iceGatheringState === "complete") finish();
     };
 
-    /*const timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       if (done) return;
       done = true;
       pc.removeEventListener(
         "icegatheringstatechange", check
       );
       reject(new Error("ICE 收集逾時，請重試"));
-    }, 30000);*/
+    }, 300000);
 
     pc.addEventListener("icegatheringstatechange", check);
   });
